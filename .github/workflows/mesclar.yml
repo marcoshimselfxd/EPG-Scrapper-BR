@@ -5,6 +5,13 @@ on:
     - cron: '0 8,20 * * *'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
+concurrency:
+  group: commitar-xml
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -16,11 +23,33 @@ jobs:
           python-version: '3.11'
       - name: Run mesclador
         run: python mesclador.py
+      - name: Conferir se o XML nao saiu vazio
+        run: |
+          eventos=$(tr '<' '\n' < epg.xml | grep -c '^programme ' || true)
+          echo "Eventos extraidos: $eventos"
+          if [ "$eventos" -lt 10000 ]; then
+            echo "::error::epg.xml saiu com $eventos eventos - algum epg_*.xml veio vazio ou faltando."
+            exit 1
+          fi
       - name: Commit and push
         run: |
           git config --global user.name 'GitHub Actions'
           git config --global user.email 'actions@github.com'
           git add epg.xml
-          git commit -m "Atualiza EPG mesclado $(date +%Y-%m-%d_%H:%M)" || echo "Sem mudanças"
-          git pull --rebase
-          git push --force-with-lease
+          if git diff --cached --quiet; then
+            echo "Sem mudancas"
+            exit 0
+          fi
+          git commit -m "Atualiza EPG mesclado $(date +%Y-%m-%d_%H:%M)"
+          # Outro workflow pode ter commitado enquanto este rodava: tentar 3 vezes.
+          for i in 1 2 3; do
+            git pull --rebase --autostash || true
+            if git push; then
+              echo "Push OK na tentativa $i"
+              exit 0
+            fi
+            echo "Push falhou na tentativa $i, tentando de novo..."
+            sleep 10
+          done
+          echo "::error::Push falhou apos 3 tentativas."
+          exit 1
