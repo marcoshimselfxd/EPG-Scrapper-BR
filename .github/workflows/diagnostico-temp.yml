@@ -12,4 +12,4 @@ jobs:
           python-version: '3.11'
       - run: pip install requests beautifulsoup4
       - name: Rodar diagnostico
-        run: python /tmp/diag_guiadetv.py
+        run: python diagnostico-temp.py
