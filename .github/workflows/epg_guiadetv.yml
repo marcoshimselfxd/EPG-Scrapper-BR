@@ -24,7 +24,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: Install dependencies
-        run: pip install requests beautifulsoup4
+        run: pip install curl_cffi beautifulsoup4
       - name: Run scraper
         run: python Scrapers/scraper_guiadetv.py
       - name: Conferir se o XML nao saiu vazio

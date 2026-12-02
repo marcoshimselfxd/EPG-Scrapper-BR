@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
-import requests
+# O guiadetv.com fica atrás do Cloudflare e devolve 403 (cf-mitigated: challenge) para
+# o IP do GitHub Actions quando a requisição vem de `requests`. O curl_cffi imita o
+# TLS/HTTP2 de um Chrome real e passa pelo desafio. Ver AGENTS.md da raiz.
+from curl_cffi import requests
 import re
 from bs4 import BeautifulSoup
 from datetime import datetime, timedelta
 import xml.etree.ElementTree as ET
 import os
 import time
+
+# Sem `impersonate`, o desafio do Cloudflare continua barrando a partir do runner.
+IMPERSONATE = 'chrome'
 
 DIAS_PARA_FRENTE = 4
 
@@ -26,7 +32,7 @@ def descobrir_canais():
     canais = {}
     for url_cat in CATEGORIAS:
         try:
-            r = requests.get(url_cat, timeout=15, headers={'User-Agent': 'Mozilla/5.0'})
+            r = requests.get(url_cat, timeout=20, impersonate=IMPERSONATE)
             soup = BeautifulSoup(r.content, 'html.parser')
             for a in soup.find_all('a', href=re.compile(r'/canal/')):
                 href = a['href']
@@ -43,7 +49,7 @@ def descobrir_canais():
 
 
 def extrair_programacao(url_canal, data_limite):
-    r = requests.get(url_canal, timeout=15, headers={'User-Agent': 'Mozilla/5.0'})
+    r = requests.get(url_canal, timeout=20, impersonate=IMPERSONATE)
     soup = BeautifulSoup(r.content, 'html.parser')
 
     eventos = []
