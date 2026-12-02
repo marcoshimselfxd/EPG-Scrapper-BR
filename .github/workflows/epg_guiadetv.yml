@@ -29,7 +29,7 @@ jobs:
         run: python Scrapers/scraper_guiadetv.py
       - name: Conferir se o XML nao saiu vazio
         run: |
-          eventos=$(grep -c '<programme ' epg_guiadetv.xml || true)
+          eventos=$(tr '<' '\n' < epg_guiadetv.xml | grep -c '^programme ' || true)
           echo "Eventos extraidos: $eventos"
           if [ "$eventos" -lt 100 ]; then
             echo "::error::Scraper extraiu $eventos eventos - provavel HTML novo ou bloqueio do site."
