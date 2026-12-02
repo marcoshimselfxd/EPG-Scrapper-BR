@@ -140,14 +140,18 @@ def carregar_xml(caminho):
 def mesclar():
     base_dir = os.path.dirname(os.path.abspath(__file__))
     
+    # A ORDEM IMPORTA: o primeiro arquivo que registra um canal "ganha" aquele canal.
+    # Os que trazem sinopse vêm primeiro, senão meuguia/tvplus (só título) ocupariam
+    # o canal e a descrição do mi.tv seria descartada.
     arquivos = [
-        os.path.join(base_dir, 'epg_guiadetv.xml'),
-        os.path.join(base_dir, 'epg_meuguia.xml'),
-        os.path.join(base_dir, 'epg_tvplus.xml'),
         os.path.join(base_dir, 'epg_mitv.xml'),
+        os.path.join(base_dir, 'epg_tvmap.xml'),
         os.path.join(base_dir, 'epg_webfinal.xml'),
-        os.path.join(base_dir, 'epg_UFCfightpass.xml'),
+        os.path.join(base_dir, 'epg_guiadetv.xml'),
         os.path.join(base_dir, 'epg_urbantv.xml'),
+        os.path.join(base_dir, 'epg_tvplus.xml'),
+        os.path.join(base_dir, 'epg_meuguia.xml'),
+        os.path.join(base_dir, 'epg_UFCfightpass.xml'),
     ]
     
     root = ET.Element('tv')
