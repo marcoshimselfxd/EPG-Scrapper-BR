@@ -179,16 +179,19 @@ def gerar_xml(caminho_saida):
                 continue
             
             eventos.sort(key=lambda x: x['inicio'])
+            # O 'fim' de cada evento é o início do próximo. Quando o site repete o
+            # mesmo título em fatias ou lista horários fora de ordem, isso gera
+            # duração zero ou absurda: garante um mínimo e um teto.
+            DURACAO_MINIMA = timedelta(minutes=1)
+            DURACAO_MAXIMA = timedelta(hours=4)
             for i in range(len(eventos) - 1):
                 eventos[i]['fim'] = eventos[i + 1]['inicio']
-            # O último evento do dia pode ficar com fim <= início (o site lista o
-            # programa seguinte em outro dia). Dá a ele pelo menos 1h.
-            fim_padrao = eventos[-1]['inicio'] + timedelta(hours=1)
-            # A chave 'fim' do último evento nunca existe: o laço acima só a cria
-            # para os itens de 0 a n-2. Era isso que gerava KeyError.
-            if eventos[-1].get('fim', fim_padrao) <= eventos[-1]['inicio']:
-                eventos[-1]['fim'] = fim_padrao
-            eventos[-1].setdefault('fim', fim_padrao)
+            eventos[-1]['fim'] = eventos[-1]['inicio'] + timedelta(hours=1)
+            for ev in eventos:
+                if ev['fim'] <= ev['inicio']:
+                    ev['fim'] = ev['inicio'] + DURACAO_MINIMA
+                elif ev['fim'] - ev['inicio'] > DURACAO_MAXIMA:
+                    ev['fim'] = ev['inicio'] + DURACAO_MAXIMA
             
             channel = ET.SubElement(root, 'channel')
             channel.set('id', nome)
