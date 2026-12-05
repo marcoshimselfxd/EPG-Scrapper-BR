@@ -169,6 +169,7 @@ def gerar_xml(caminho_saida):
     root.set('generator-info-name', 'Scraper MiTV')
     
     total_eventos = 0
+    falhas = 0
     processados = 0
     
     for nome, codigo in sorted(canais.items()):
@@ -180,7 +181,14 @@ def gerar_xml(caminho_saida):
             eventos.sort(key=lambda x: x['inicio'])
             for i in range(len(eventos) - 1):
                 eventos[i]['fim'] = eventos[i + 1]['inicio']
-            eventos[-1]['fim'] = eventos[-1]['inicio'] + timedelta(hours=1)
+            # O último evento do dia pode ficar com fim <= início (o site lista o
+            # programa seguinte em outro dia). Dá a ele pelo menos 1h.
+            fim_padrao = eventos[-1]['inicio'] + timedelta(hours=1)
+            # A chave 'fim' do último evento nunca existe: o laço acima só a cria
+            # para os itens de 0 a n-2. Era isso que gerava KeyError.
+            if eventos[-1].get('fim', fim_padrao) <= eventos[-1]['inicio']:
+                eventos[-1]['fim'] = fim_padrao
+            eventos[-1].setdefault('fim', fim_padrao)
             
             channel = ET.SubElement(root, 'channel')
             channel.set('id', nome)
@@ -221,13 +229,16 @@ def gerar_xml(caminho_saida):
             total_eventos += len(eventos)
             processados += 1
             time.sleep(0.02)
-        except:
-            pass
+        except Exception as erro:
+            # Sem isso, canal que falha some do EPG sem ninguém perceber.
+            falhas += 1
+            if falhas <= 5:
+                print(f'  falha em {nome}: {type(erro).__name__}')
     
     tree = ET.ElementTree(root)
     tree.write(caminho_saida, encoding='utf-8', xml_declaration=True)
     
-    print(f'Canais processados: {processados}/{len(canais)}')
+    print(f'Canais processados: {processados}/{len(canais)} (falhas: {falhas})')
     print(f'Eventos extraídos: {total_eventos}')
     print(f'XML salvo em: {caminho_saida}')
 
