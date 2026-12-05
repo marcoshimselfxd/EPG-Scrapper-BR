@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 import requests
 from bs4 import BeautifulSoup
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import xml.etree.ElementTree as ET
 import os
 
 DIAS_PARA_FRENTE = 60
+FUSO_BR = timezone(timedelta(hours=-3))
 DURACAO_ESTIMADA = 3  # horas
 
 def extrair_eventos():
@@ -32,8 +33,10 @@ def extrair_eventos():
             pais = country_elem.get_text().strip() if country_elem else ''
             
             if timestamp and titulo:
-                inicio_local = datetime.fromtimestamp(int(timestamp))
-                inicio = inicio_local - timedelta(hours=3)
+                # `data-main-card-timestamp` é o instante real do card. Convertido
+                # para Brasília ele bate exatamente com o horário que o site imprime
+                # no card (ex.: "15:00 -03"). Subtrair 3h aqui atrasava tudo em 3h.
+                inicio = datetime.fromtimestamp(int(timestamp), tz=FUSO_BR).replace(tzinfo=None)
                 fim = inicio + timedelta(hours=DURACAO_ESTIMADA)
                 
                 todos_eventos.append({
@@ -49,7 +52,7 @@ def extrair_eventos():
 def gerar_xml(caminho_saida):
     eventos = extrair_eventos()
     
-    hoje = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    hoje = datetime.now(FUSO_BR).replace(tzinfo=None, hour=0, minute=0, second=0, microsecond=0)
     data_limite = hoje + timedelta(days=DIAS_PARA_FRENTE)
     
     # Filtra eventos válidos
