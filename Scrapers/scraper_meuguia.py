@@ -115,6 +115,13 @@ def gerar_xml(caminho_saida):
             for i in range(len(eventos) - 1):
                 eventos[i]['fim'] = eventos[i + 1]['inicio']
             eventos[-1]['fim'] = eventos[-1]['inicio'] + timedelta(hours=1)
+            # A página do site às vezes lista um programa de madrugada DEPOIS de um
+            # da manhã; encadear o fim cegamente gerava blocos de 20h+. Limita a
+            # duração para o programa não engolir a grade do dia.
+            DURACAO_MAXIMA = timedelta(hours=4)
+            for ev in eventos:
+                if ev['fim'] - ev['inicio'] > DURACAO_MAXIMA:
+                    ev['fim'] = ev['inicio'] + DURACAO_MAXIMA
 
             channel = ET.SubElement(root, 'channel')
             channel.set('id', nome)

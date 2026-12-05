@@ -103,6 +103,10 @@ def extrair_programacao(url_canal, data_limite, hoje):
         fim = data_atual.replace(hour=h2, minute=m2, second=0, microsecond=0)
         if fim < inicio:
             fim = fim + timedelta(days=1)
+        elif fim == inicio:
+            # A fonte às vezes dá início e fim no mesmo minuto (ex.: 23:59-23:59);
+            # duração zero quebra o programa no player.
+            fim = fim + timedelta(minutes=1)
         
         if inicio > data_limite:
             continue
