@@ -2,9 +2,11 @@
 import requests
 import re
 from bs4 import BeautifulSoup
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import xml.etree.ElementTree as ET
 import os
+
+FUSO_BR = timezone(timedelta(hours=-3))
 import time
 
 DIAS_PARA_FRENTE = 4
@@ -66,8 +68,11 @@ def extrair_programacao(url_canal, data_limite):
             continue
         
         try:
-            inicio = datetime.fromtimestamp(int(data_start) / 1000)
-            fim = datetime.fromtimestamp(int(data_end) / 1000)
+            # `data-start` é o instante real (Unix). Converter no fuso de Brasília
+            # explicitamente: o runner do Actions roda em UTC e, sem tz, os
+            # horários saíam 3h adiantados.
+            inicio = datetime.fromtimestamp(int(data_start) / 1000, tz=FUSO_BR).replace(tzinfo=None)
+            fim = datetime.fromtimestamp(int(data_end) / 1000, tz=FUSO_BR).replace(tzinfo=None)
         except:
             continue
         
@@ -118,7 +123,7 @@ def extrair_programacao(url_canal, data_limite):
     return eventos
 
 def gerar_xml(caminho_saida):
-    hoje = datetime.now()
+    hoje = datetime.now(FUSO_BR).replace(tzinfo=None)
     data_limite = hoje + timedelta(days=DIAS_PARA_FRENTE)
     
     canais = descobrir_canais()
