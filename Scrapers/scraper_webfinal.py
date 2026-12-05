@@ -145,10 +145,11 @@ def gerar_xml(caminho_saida):
             
             for ev in eventos:
                 prog = ET.SubElement(root, 'programme')
-                inicio_utc = ev['inicio'] - timedelta(hours=3)
-                fim_utc = ev['fim'] - timedelta(hours=3)
-                prog.set('start', inicio_utc.strftime('%Y%m%d%H%M%S') + ' -0300')
-                prog.set('stop', fim_utc.strftime('%Y%m%d%H%M%S') + ' -0300')
+                # O `data-start` do site JÁ vem em horário de Brasília (o Unix
+                # interpretado no fuso local dá 06:00 para um programa das 06:00).
+                # Subtrair 3h aqui adiantava todos os programas em 3 horas.
+                prog.set('start', ev['inicio'].strftime('%Y%m%d%H%M%S') + ' -0300')
+                prog.set('stop', ev['fim'].strftime('%Y%m%d%H%M%S') + ' -0300')
                 prog.set('channel', nome)
                 
                 title = ET.SubElement(prog, 'title')

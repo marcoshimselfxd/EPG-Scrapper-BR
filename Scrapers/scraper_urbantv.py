@@ -59,6 +59,10 @@ def gerar_xml(caminho_saida):
                     continue
                 if start_brasil > data_limite:
                     continue
+                # A própria fonte entrega eventos de duração zero (stop == start),
+                # que viram blocos inválidos no player: descarta.
+                if stop_brasil <= start_brasil:
+                    continue
                 
                 p = ET.SubElement(root, 'programme')
                 p.set('start', start_brasil.strftime('%Y%m%d%H%M%S') + ' -0300')
