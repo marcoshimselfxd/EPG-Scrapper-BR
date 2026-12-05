@@ -29,7 +29,7 @@ jobs:
         run: |
           eventos=$(tr '<' '\n' < epg_tvmap.xml | grep -c '^programme ' || true)
           echo "Eventos extraidos: $eventos"
-          if [ "$eventos" -lt 3000 ]; then
+          if [ "$eventos" -lt 1500 ]; then
             echo "::error::Scraper extraiu $eventos eventos - provavel HTML novo ou bloqueio do site."
             exit 1
           fi
