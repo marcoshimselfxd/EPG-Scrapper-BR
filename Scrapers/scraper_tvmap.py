@@ -5,7 +5,6 @@
 # caminho que funciona é a página com a data na URL, cujo payload Nuxt (RSC) traz a
 # grade completa daquele dia com todos os canais. Ver AGENTS.md da raiz.
 import re
-import sys
 from datetime import datetime, timedelta, timezone
 import xml.etree.ElementTree as ET
 import os
@@ -154,10 +153,9 @@ def gerar_xml(caminho_saida):
 
     print(f'Eventos: {total_eventos}')
     print(f'XML salvo em: {caminho_saida}')
-    # Um XML abaixo disso indica site mudado: falha em vez de commitar lixo.
-    if total_eventos < 3000:
-        print(f'::error::Só {total_eventos} eventos - provável mudança no site do tvmap.')
-        sys.exit(1)
+    # O piso de eventos fica só no workflow (.github/workflows/epg_tvmap.yml, 1500).
+    # Já houve um piso duplicado aqui (3000) que derrubou o Action num dia normal
+    # com 2973 eventos. Não repetir o limiar em dois lugares.
 
 
 if __name__ == '__main__':

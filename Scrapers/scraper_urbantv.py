@@ -26,9 +26,32 @@ CANAIS_PTBR = [
 def extrair_canal(nome, slug):
     timestamp = int(time.time() * 1000)
     url = f'https://urbantv.com.br/grade/data/{slug}.json?t={timestamp}'
-    r = requests.get(url, timeout=15, headers={'User-Agent': 'Mozilla/5.0'})
-    data = r.json()
-    return data.get('programs', [])
+    ultimo_erro = None
+    # Em 10/12 e 12/12 o site rejeitou todas as requisições do runner e o
+    # `except: pass` fez o XML sair vazio em silêncio. Tentar de novo e logar.
+    for tentativa in range(1, 4):
+        try:
+            r = requests.get(url, timeout=20, headers={'User-Agent': 'Mozilla/5.0'})
+        except Exception as erro:
+            ultimo_erro = erro
+            if tentativa < 3:
+                time.sleep(2 * tentativa)
+            continue
+        if r.status_code == 404:
+            # Canal removido do site (ex.: Otaku): não há o que tentar de novo.
+            raise RuntimeError('canal não existe mais (HTTP 404)')
+        if r.status_code != 200:
+            ultimo_erro = RuntimeError(f'HTTP {r.status_code}')
+            if tentativa < 3:
+                time.sleep(2 * tentativa)
+            continue
+        try:
+            return r.json().get('programs', [])
+        except Exception as erro:
+            ultimo_erro = erro
+            if tentativa < 3:
+                time.sleep(2 * tentativa)
+    raise RuntimeError(f'{type(ultimo_erro).__name__}: {str(ultimo_erro)[:150]}')
 
 def gerar_xml(caminho_saida):
     root = ET.Element('tv')
@@ -38,6 +61,8 @@ def gerar_xml(caminho_saida):
     data_limite = hoje_inicio + timedelta(days=DIAS_PARA_FRENTE)
     
     total_eventos = 0
+    canais_no_xml = 0
+    falhas = 0
     
     for nome, slug in CANAIS_PTBR:
         try:
@@ -47,6 +72,7 @@ def gerar_xml(caminho_saida):
             channel.set('id', nome)
             display = ET.SubElement(channel, 'display-name')
             display.text = nome
+            canais_no_xml += 1
             
             for prog in programs:
                 start_utc = datetime.fromisoformat(prog['start'].replace('Z', '+00:00'))
@@ -91,12 +117,14 @@ def gerar_xml(caminho_saida):
                 
                 total_eventos += 1
         
-        except:
-            pass
+        except Exception as erro:
+            falhas += 1
+            print(f'  falha em {nome}: {erro}')
     
     tree = ET.ElementTree(root)
     tree.write(caminho_saida, encoding='utf-8', xml_declaration=True)
     
+    print(f'Canais no XML: {canais_no_xml}/{len(CANAIS_PTBR)} (falhas: {falhas})')
     print(f'Eventos extraídos: {total_eventos}')
     print(f'XML salvo em: {caminho_saida}')
 
