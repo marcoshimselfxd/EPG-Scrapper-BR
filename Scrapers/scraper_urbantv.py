@@ -11,10 +11,27 @@ from datetime import datetime, timedelta, timezone
 import xml.etree.ElementTree as ET
 import os
 
+try:
+    # Em 16/12/2026 o site passou a responder HTML (página de bloqueio) no lugar
+    # do JSON para o IP do runner, de forma intermitente. O curl_cffi imita o
+    # Chrome (TLS/HTTP2/headers) e costuma passar; é o fallback quando o
+    # `requests` recebe HTML.
+    from curl_cffi import requests as requests_chrome
+except ImportError:
+    requests_chrome = None
+
 DIAS_PARA_FRENTE = 4
 BASE = 'https://guide.urbantv.com.br/dados/v1'
 MERCADO = 'br'
 FUSO_BR = timezone(timedelta(hours=-3))
+
+CABECALHOS = {
+    'User-Agent': ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+                   '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'),
+    'Accept': 'application/json, text/plain, */*',
+    'Accept-Language': 'pt-BR,pt;q=0.9',
+    'Referer': 'https://guide.urbantv.com.br/',
+}
 
 # O TiviMate casa o canal pelo NOME. O EPG sempre usou "Urban Movie" etc., então
 # mantemos esses nomes mesmo que o site hoje escreva "Ürban Movies".
@@ -37,33 +54,46 @@ NOMES = {
 
 def baixar_json(url):
     ultimo_erro = None
-    # Em 10/12 e 12/12 o site já tinha rejeitado todas as requisições do runner.
-    # Tentar de novo e, se falhar, dizer o que aconteceu (HTTP? HTML?) em vez de
-    # deixar o XML sair vazio em silêncio.
-    for tentativa in range(1, 4):
+    # Em 10/12, 12/12 e 16/12 o site rejeitou as requisições do runner. Tentar
+    # de novo com espera, tentar o Chrome emulado e, se falhar, dizer o que
+    # aconteceu (HTTP? HTML?) em vez de deixar o XML sair vazio em silêncio.
+    for tentativa in range(1, 6):
         try:
-            r = requests.get(url, timeout=20, headers={'User-Agent': 'Mozilla/5.0'})
+            r = requests.get(url, timeout=20, headers=CABECALHOS)
         except Exception as erro:
             ultimo_erro = erro
-            if tentativa < 3:
-                time.sleep(2 * tentativa)
-            continue
-        if r.status_code == 404:
-            raise RuntimeError('não encontrado (HTTP 404)')
-        if r.status_code != 200:
-            ultimo_erro = RuntimeError(f'HTTP {r.status_code}')
-            if tentativa < 3:
-                time.sleep(2 * tentativa)
-            continue
-        try:
-            return r.json()
-        except Exception:
-            ultimo_erro = RuntimeError(
-                f'resposta não é JSON (content-type {r.headers.get("content-type")}): '
-                f'{r.text[:80]!r}')
-            if tentativa < 3:
-                time.sleep(2 * tentativa)
-    raise RuntimeError(f'{type(ultimo_erro).__name__}: {str(ultimo_erro)[:150]}')
+            r = None
+        if r is not None:
+            if r.status_code == 404:
+                raise RuntimeError('não encontrado (HTTP 404)')
+            if r.status_code == 200:
+                try:
+                    return r.json()
+                except Exception:
+                    ultimo_erro = RuntimeError(
+                        f'resposta não é JSON (HTTP {r.status_code}, '
+                        f'content-type {r.headers.get("content-type")}, '
+                        f'server {r.headers.get("server")}): {r.text[:300]!r}')
+            else:
+                ultimo_erro = RuntimeError(
+                    f'HTTP {r.status_code} (server {r.headers.get("server")}): '
+                    f'{r.text[:200]!r}')
+        if requests_chrome is not None:
+            try:
+                rc = requests_chrome.get(url, timeout=20, impersonate='chrome')
+                if rc.status_code == 404:
+                    raise RuntimeError('não encontrado (HTTP 404)')
+                if rc.status_code == 200:
+                    return rc.json()
+                ultimo_erro = RuntimeError(
+                    f'curl_cffi HTTP {rc.status_code}: {rc.text[:200]!r}')
+            except RuntimeError:
+                raise
+            except Exception as erro:
+                ultimo_erro = erro
+        if tentativa < 5:
+            time.sleep(3 * tentativa)
+    raise RuntimeError(f'{type(ultimo_erro).__name__}: {str(ultimo_erro)[:300]}')
 
 
 def descobrir_canais():
@@ -122,6 +152,11 @@ def gerar_xml(caminho_saida):
     except Exception as erro:
         print(f'falha ao listar canais: {erro}')
         canais = []
+    if not canais:
+        # Se só o canais.json estiver bloqueado, ainda dá para baixar a grade
+        # com a lista conhecida de canais.
+        print('usando a lista de canais conhecida')
+        canais = [(nome, codigo) for codigo, nome in NOMES.items()]
     print(f'Canais descobertos: {len(canais)}')
 
     for nome, codigo in canais:
