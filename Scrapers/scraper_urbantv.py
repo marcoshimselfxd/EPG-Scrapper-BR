@@ -126,6 +126,7 @@ def _resolver_desafio(url, html):
     url_desafio = ORIGEM + action + '?' + urlencode(params)
     r = SESSAO.get(url_desafio, timeout=20, headers={**CABECALHOS, 'Referer': url})
     if r.status_code == 200:
+        print(f'  desafio anti-bot resolvido para {url}')
         return r.json()
     raise RuntimeError(f'desafio respondeu HTTP {r.status_code}: {r.text[:200]!r}')
 
