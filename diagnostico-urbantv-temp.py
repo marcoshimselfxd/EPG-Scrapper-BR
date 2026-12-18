@@ -49,23 +49,28 @@ def decode_page(html):
             idx = int(key, 16) if key.startswith('0x') else amap[key.replace('a0x.', '')]
             parts.append(z(idx))
     id_val = ''.join(parts)
-    # wsidchk: evaluate u+w expressions from script (sum of groups)
-    def eval_js_num(s):
-        # +!+[] = 1, !![] = 1, [] = 0
-        total = 0
-        for grp in re.findall(r'\(([^()]*)\)', s):
-            val = 0
-            for part in grp.split('+'):
-                part = part.strip()
-                if not part: continue
-                val += part.count('![]')
-            total += val
-        return total
-    u_m = re.search(r"u=\+\(\(([^;]*?)\)\),D=", html)
-    w_m = re.search(r"w=\+\(\(([^;]*?)\)\),F=", html)
+    # wsidchk: as expressoes do site usam +[] para forcar concatenacao de
+    # strings ("3"+"5"+...); o resultado e o numero gigante, nao a soma simples.
+    def js_num(expr):
+        groups = re.findall(r'\(([^()]*)\)', expr)
+        vals = []
+        for g in groups:
+            tokens = re.findall(r'!\+\[\]|!!\[\]|\[\]', g)
+            total = sum(1 for t in tokens if t in ('!+[]', '!![]'))
+            is_str = any(t == '[]' for t in tokens)
+            vals.append(str(total) if is_str else total)
+        acc = vals[0]
+        for v in vals[1:]:
+            if isinstance(acc, str) or isinstance(v, str):
+                acc = str(acc) + str(v)
+            else:
+                acc = acc + v
+        return int(acc)
+    u_m = re.search(r"u=\+\((\(.*?\))\),D=", html)
+    w_m = re.search(r"w=\+\((\(.*?\))\),F=", html)
     wsid = None
     if u_m and w_m:
-        wsid = eval_js_num('('+u_m.group(1)+')') + eval_js_num('('+w_m.group(1)+')')
+        wsid = js_num(u_m.group(1)) + js_num(w_m.group(1))
     return action, pdata, ts, id_val, wsid
 
 s = requests.Session()
@@ -80,7 +85,7 @@ else:
     params = {'wsidchk': wsid, 'pdata': pdata, 'id': id_val, 'ts': ts, 'cttl': '0'}
     url = BASE + action + '?' + urlencode(params)
     print('submetendo:', url[:200], flush=True)
-    r2 = s.get(url, timeout=20, headers=H)
+    r2 = s.get(url, timeout=20, headers={**H, 'Referer': URL})
     print('resposta desafio:', r2.status_code, r2.headers.get('content-type'), len(r2.content), 'cookies=', s.cookies.get_dict(), flush=True)
     print('corpo desafio:', r2.text[:400].replace('\n',' '), flush=True)
     time.sleep(2)
