@@ -38,12 +38,17 @@ def decode_page(html):
     ts = re.search(r"'ts','(\d+)'", html).group(1)
     # id expression from form branch: O[z(a0x.W)]=z(a0x.H)+z(a0x.m)+z(0xa2)+'c7'
     expr = re.search(r"O\[z\(a0x\.W\)\]=([^,]+)", html).group(1)
-    def repl(mo):
-        key = mo.group(1)
-        idx = int(key, 16) if key.startswith('0x') else amap[key]
-        return z(idx)
-    id_val = re.sub(r"z\((0x[0-9a-f]+|a0x\.\w+)\)", repl, expr)
-    id_val = ''.join(re.findall(r"'([^']*)'", id_val)) if "'" in id_val else id_val
+    parts = []
+    for piece in expr.split('+'):
+        piece = piece.strip()
+        if piece.startswith("'") and piece.endswith("'"):
+            parts.append(piece[1:-1])
+        else:
+            mo = re.fullmatch(r"z\((0x[0-9a-f]+|a0x\.\w+)\)", piece)
+            key = mo.group(1)
+            idx = int(key, 16) if key.startswith('0x') else amap[key.replace('a0x.', '')]
+            parts.append(z(idx))
+    id_val = ''.join(parts)
     # wsidchk: evaluate u+w expressions from script (sum of groups)
     def eval_js_num(s):
         # +!+[] = 1, !![] = 1, [] = 0
