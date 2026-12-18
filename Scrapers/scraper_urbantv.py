@@ -7,6 +7,9 @@
 # canais em .../dados/v1/canais.json. Ver AGENTS.md da raiz.
 import requests
 import time
+import re
+import ast
+from urllib.parse import urlencode
 from datetime import datetime, timedelta, timezone
 import xml.etree.ElementTree as ET
 import os
@@ -21,7 +24,8 @@ except ImportError:
     requests_chrome = None
 
 DIAS_PARA_FRENTE = 4
-BASE = 'https://guide.urbantv.com.br/dados/v1'
+ORIGEM = 'https://guide.urbantv.com.br'
+BASE = ORIGEM + '/dados/v1'
 MERCADO = 'br'
 FUSO_BR = timezone(timedelta(hours=-3))
 
@@ -32,6 +36,98 @@ CABECALHOS = {
     'Accept-Language': 'pt-BR,pt;q=0.9',
     'Referer': 'https://guide.urbantv.com.br/',
 }
+
+SESSAO = requests.Session()
+
+
+def _decodificar_desafio(html):
+    """Lê a página "One moment, please..." do site e devolve os campos do form.
+
+    O site (proteção anti-bot) devolve HTML com um JS ofuscado para o IP do
+    runner: a tabela de strings é rotacionada, o id é concatenado e o wsidchk
+    é calculado com expressões do tipo +!+[]+!![]. Ver AGENTS.md da raiz.
+    """
+    m = re.search(r"var Q=(\[[^\]]*\])", html)
+    if not m:
+        raise ValueError('não achei a tabela de strings do desafio')
+    D = list(ast.literal_eval(m.group(1)))
+
+    def pi(s):
+        mm = re.match(r'[-+]?\d+', s)
+        return int(mm.group()) if mm else 0
+
+    def Y(h):
+        return D[h - 0xa2]
+
+    for _ in range(1000):
+        try:
+            E = (-pi(Y(0xcb))/1 + pi(Y(0xbc))/2*(pi(Y(0xa6))/3)
+                 + pi(Y(0xda))/4*(pi(Y(0xbf))/5) + -pi(Y(0xca))/6
+                 + -pi(Y(0xc7))/7 + pi(Y(0xd0))/8*(pi(Y(0xb9))/9)
+                 + -pi(Y(0xc2))/10*(pi(Y(0xaf))/11))
+            if E == 0xe8a29:
+                break
+            D.append(D.pop(0))
+        except Exception:
+            D.append(D.pop(0))
+
+    def z(h):
+        return D[h - 0xa2]
+
+    mm = re.search(r"a0x=\{([^}]*)\}", html)
+    amap = {}
+    if mm:
+        for k, v in re.findall(r"(\w+):(0x[0-9a-f]+)", mm.group(1)):
+            amap[k] = int(v, 16)
+
+    action = re.search(r"K='([^']+)'", html).group(1)
+    pdata = re.search(r"d='([^']+)'", html).group(1)
+    ts = re.search(r"'ts','(\d+)'", html).group(1)
+
+    expr = re.search(r"O\[z\(a0x\.W\)\]=([^,]+)", html).group(1)
+    partes = []
+    for pedaco in expr.split('+'):
+        pedaco = pedaco.strip()
+        if pedaco.startswith("'") and pedaco.endswith("'"):
+            partes.append(pedaco[1:-1])
+        else:
+            mo = re.fullmatch(r"z\((0x[0-9a-f]+|a0x\.\w+)\)", pedaco)
+            chave = mo.group(1)
+            idx = int(chave, 16) if chave.startswith('0x') else amap[chave.replace('a0x.', '')]
+            partes.append(z(idx))
+    id_val = ''.join(partes)
+
+    # wsidchk: as expressões usam +[] para forçar concatenação de strings
+    # ("3"+"5"+...); o resultado é o número gigante, não a soma simples.
+    def js_num(expr):
+        grupos = re.findall(r'\(([^()]*)\)', expr)
+        vals = []
+        for g in grupos:
+            tokens = re.findall(r'!\+\[\]|!!\[\]|\[\]', g)
+            total = sum(1 for t in tokens if t in ('!+[]', '!![]'))
+            vals.append(str(total) if any(t == '[]' for t in tokens) else total)
+        acc = vals[0]
+        for v in vals[1:]:
+            if isinstance(acc, str) or isinstance(v, str):
+                acc = str(acc) + str(v)
+            else:
+                acc = acc + v
+        return int(acc)
+
+    u_m = re.search(r"u=\+\((\(.*?\))\),D=", html)
+    w_m = re.search(r"w=\+\((\(.*?\))\),F=", html)
+    wsid = js_num(u_m.group(1)) + js_num(w_m.group(1))
+    return action, pdata, ts, id_val, wsid
+
+
+def _resolver_desafio(url, html):
+    action, pdata, ts, id_val, wsid = _decodificar_desafio(html)
+    params = {'wsidchk': wsid, 'pdata': pdata, 'id': id_val, 'ts': ts, 'cttl': '0'}
+    url_desafio = ORIGEM + action + '?' + urlencode(params)
+    r = SESSAO.get(url_desafio, timeout=20, headers={**CABECALHOS, 'Referer': url})
+    if r.status_code == 200:
+        return r.json()
+    raise RuntimeError(f'desafio respondeu HTTP {r.status_code}: {r.text[:200]!r}')
 
 # O TiviMate casa o canal pelo NOME. O EPG sempre usou "Urban Movie" etc., então
 # mantemos esses nomes mesmo que o site hoje escreva "Ürban Movies".
@@ -54,12 +150,12 @@ NOMES = {
 
 def baixar_json(url):
     ultimo_erro = None
-    # Em 10/12, 12/12 e 16/12 o site rejeitou as requisições do runner. Tentar
-    # de novo com espera, tentar o Chrome emulado e, se falhar, dizer o que
-    # aconteceu (HTTP? HTML?) em vez de deixar o XML sair vazio em silêncio.
+    # Em 10/12, 12/12 e 16/12 o site rejeitou as requisições do runner. Em 18/12
+    # descobrimos que o bloqueio é a página "One moment, please..." (desafio
+    # anti-bot por IP); ele é resolvido com _resolver_desafio().
     for tentativa in range(1, 6):
         try:
-            r = requests.get(url, timeout=20, headers=CABECALHOS)
+            r = SESSAO.get(url, timeout=20, headers=CABECALHOS)
         except Exception as erro:
             ultimo_erro = erro
             r = None
@@ -67,13 +163,22 @@ def baixar_json(url):
             if r.status_code == 404:
                 raise RuntimeError('não encontrado (HTTP 404)')
             if r.status_code == 200:
-                try:
-                    return r.json()
-                except Exception:
+                ct = r.headers.get('content-type', '')
+                if 'json' in ct:
+                    try:
+                        return r.json()
+                    except Exception:
+                        pass
+                elif 'wsidchk' in r.text or 'One moment' in r.text:
+                    try:
+                        return _resolver_desafio(url, r.text)
+                    except Exception as erro:
+                        ultimo_erro = erro
+                else:
                     ultimo_erro = RuntimeError(
                         f'resposta não é JSON (HTTP {r.status_code}, '
-                        f'content-type {r.headers.get("content-type")}, '
-                        f'server {r.headers.get("server")}): {r.text[:300]!r}')
+                        f'content-type {ct}, server {r.headers.get("server")}): '
+                        f'{r.text[:300]!r}')
             else:
                 ultimo_erro = RuntimeError(
                     f'HTTP {r.status_code} (server {r.headers.get("server")}): '
