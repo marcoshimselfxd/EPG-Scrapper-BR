@@ -10,5 +10,5 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: pip install requests curl_cffi
+      - run: pip install requests
       - run: python diagnostico-urbantv-temp.py
