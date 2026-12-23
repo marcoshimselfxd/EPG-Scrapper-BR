@@ -27,11 +27,33 @@ MESES = {
     'setembro': 9, 'outubro': 10, 'novembro': 11, 'dezembro': 12
 }
 
+SESSAO = requests.Session()
+
+
+def baixar(url, timeout=20, tentativas=3):
+    """GET com retry: o tvplus dá ReadTimeout intermitente em alguns runners.
+
+    Em 23/12/2026 o `except: pass` do descobrir_canais escondeu um timeout e o
+    Action recebeu 0 canais. Tentar de novo costuma resolver.
+    """
+    ultimo_erro = None
+    for tentativa in range(1, tentativas + 1):
+        try:
+            r = SESSAO.get(url, timeout=timeout, headers={'User-Agent': 'Mozilla/5.0'})
+            if r.status_code == 200:
+                return r
+            ultimo_erro = RuntimeError(f'HTTP {r.status_code}')
+        except Exception as erro:
+            ultimo_erro = erro
+        if tentativa < tentativas:
+            time.sleep(2 * tentativa)
+    raise RuntimeError(f'{type(ultimo_erro).__name__}: {str(ultimo_erro)[:150]}')
+
 def descobrir_canais():
     canais = {}
     for url_cat in CATEGORIAS:
         try:
-            r = requests.get(url_cat, timeout=15, headers={'User-Agent': 'Mozilla/5.0'})
+            r = baixar(url_cat, timeout=20, tentativas=3)
             soup = BeautifulSoup(r.content, 'html.parser')
             blocos = soup.find_all('div', class_='program')
             for bloco in blocos:
@@ -42,15 +64,15 @@ def descobrir_canais():
                     url_canal = link['href']
                     if nome and nome not in canais:
                         canais[nome] = url_canal
-        except:
-            pass
+        except Exception as erro:
+            print(f'  falha na categoria {url_cat}: {erro}')
     return canais
 
 def extrair_programacao(url_canal, data_limite, hoje):
     if url_canal.startswith('/'):
         url_canal = 'https://www.tvplus.com.br' + url_canal
     
-    r = requests.get(url_canal, timeout=15, headers={'User-Agent': 'Mozilla/5.0'})
+    r = baixar(url_canal, timeout=20, tentativas=3)
     soup = BeautifulSoup(r.content, 'html.parser')
     
     eventos = []
@@ -182,6 +204,7 @@ def gerar_xml(caminho_saida):
     
     total_eventos = 0
     processados = 0
+    falhas = 0
     
     for nome, url in sorted(canais.items()):
         try:
@@ -234,13 +257,14 @@ def gerar_xml(caminho_saida):
             total_eventos += len(eventos)
             processados += 1
             time.sleep(0.03)
-        except:
-            pass
+        except Exception as erro:
+            falhas += 1
+            print(f'  falha em {nome}: {erro}')
     
     tree = ET.ElementTree(root)
     tree.write(caminho_saida, encoding='utf-8', xml_declaration=True)
     
-    print(f'Canais processados: {processados}/{len(canais)}')
+    print(f'Canais processados: {processados}/{len(canais)} (falhas: {falhas})')
     print(f'Eventos extraídos: {total_eventos}')
     print(f'XML salvo em: {caminho_saida}')
 

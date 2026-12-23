@@ -15,6 +15,9 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # O tvplus faz muitas requisições e leva ~15 min normalmente. Em 23/12 um
+    # runner ficou travado em timeouts por mais de 40 min; o limite evita isso.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Setup Python
