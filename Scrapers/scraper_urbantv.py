@@ -38,6 +38,7 @@ CABECALHOS = {
 }
 
 SESSAO = requests.Session()
+SESSAO_CHROME = requests_chrome.Session() if requests_chrome is not None else None
 
 
 def _decodificar_desafio(html):
@@ -120,11 +121,15 @@ def _decodificar_desafio(html):
     return action, pdata, ts, id_val, wsid
 
 
-def _resolver_desafio(url, html):
+def _resolver_desafio(url, html, sessao, chrome=False):
     action, pdata, ts, id_val, wsid = _decodificar_desafio(html)
     params = {'wsidchk': wsid, 'pdata': pdata, 'id': id_val, 'ts': ts, 'cttl': '0'}
     url_desafio = ORIGEM + action + '?' + urlencode(params)
-    r = SESSAO.get(url_desafio, timeout=20, headers={**CABECALHOS, 'Referer': url})
+    if chrome:
+        r = sessao.get(url_desafio, timeout=20, impersonate='chrome',
+                       headers={'Referer': url})
+    else:
+        r = sessao.get(url_desafio, timeout=20, headers={**CABECALHOS, 'Referer': url})
     if r.status_code == 200:
         print(f'  desafio anti-bot resolvido para {url}')
         return r.json()
@@ -151,15 +156,18 @@ NOMES = {
 
 def baixar_json(url):
     ultimo_erro = None
-    # Em 10/12, 12/12 e 16/12 o site rejeitou as requisições do runner. Em 18/12
-    # descobrimos que o bloqueio é a página "One moment, please..." (desafio
-    # anti-bot por IP); ele é resolvido com _resolver_desafio().
+    # Imunify360 bloqueia o IP do runner de duas formas:
+    # - 403 JSON "Access denied by Imunify360 bot-protection. IPs used for
+    #   automation should be whitelisted" (requests);
+    # - 200 HTML "One moment, please..." (curl_cffi/Chrome), que é um desafio
+    #   resolvido por _resolver_desafio() e deixa o cookie wssplashchk.
+    # Por isso: requests primeiro, e no fallback o curl_cffi com sessão própria.
     for tentativa in range(1, 6):
+        r = None
         try:
             r = SESSAO.get(url, timeout=20, headers=CABECALHOS)
         except Exception as erro:
             ultimo_erro = erro
-            r = None
         if r is not None:
             if r.status_code == 404:
                 raise RuntimeError('não encontrado (HTTP 404)')
@@ -172,7 +180,7 @@ def baixar_json(url):
                         pass
                 elif 'wsidchk' in r.text or 'One moment' in r.text:
                     try:
-                        return _resolver_desafio(url, r.text)
+                        return _resolver_desafio(url, r.text, SESSAO)
                     except Exception as erro:
                         ultimo_erro = erro
                 else:
@@ -184,15 +192,30 @@ def baixar_json(url):
                 ultimo_erro = RuntimeError(
                     f'HTTP {r.status_code} (server {r.headers.get("server")}): '
                     f'{r.text[:200]!r}')
-        if requests_chrome is not None:
+        if SESSAO_CHROME is not None:
             try:
-                rc = requests_chrome.get(url, timeout=20, impersonate='chrome')
+                rc = SESSAO_CHROME.get(url, timeout=20, impersonate='chrome')
                 if rc.status_code == 404:
                     raise RuntimeError('não encontrado (HTTP 404)')
                 if rc.status_code == 200:
-                    return rc.json()
-                ultimo_erro = RuntimeError(
-                    f'curl_cffi HTTP {rc.status_code}: {rc.text[:200]!r}')
+                    ctc = rc.headers.get('content-type', '')
+                    if 'json' in ctc:
+                        try:
+                            return rc.json()
+                        except Exception:
+                            pass
+                    elif 'wsidchk' in rc.text or 'One moment' in rc.text:
+                        try:
+                            return _resolver_desafio(url, rc.text, SESSAO_CHROME, chrome=True)
+                        except Exception as erro:
+                            ultimo_erro = erro
+                    else:
+                        ultimo_erro = RuntimeError(
+                            f'curl_cffi resposta não é JSON (HTTP {rc.status_code}, '
+                            f'content-type {ctc}): {rc.text[:300]!r}')
+                else:
+                    ultimo_erro = RuntimeError(
+                        f'curl_cffi HTTP {rc.status_code}: {rc.text[:200]!r}')
             except RuntimeError:
                 raise
             except Exception as erro:
