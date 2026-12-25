@@ -6,7 +6,9 @@ try:
     r = m.SESSAO.get(URL, timeout=20, headers=m.CABECALHOS)
     ct = r.headers.get('content-type', '')
     print('initial:', r.status_code, ct, len(r.content), flush=True)
-    if 'json' in ct:
+    if r.status_code != 200:
+        print('STATUS', r.status_code, 'BODY:', r.text[:500].replace('\n',' '), flush=True)
+    if 'json' in ct and r.status_code == 200:
         print('NAO BLOQUEADO', flush=True)
     else:
         print('title head:', r.text[:300].replace('\n', ' '), flush=True)
